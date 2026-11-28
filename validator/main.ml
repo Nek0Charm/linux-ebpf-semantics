@@ -240,7 +240,7 @@ let validate_helper_run filename verbose run =
     (0, 1)
   end else if not (capture_complete run) ||
       not (List.for_all (fun event -> capture_complete event &&
-        Option.bind (find_helper (coq_Z_of_int (member "helper_id" event |> to_int)))
+        Option.bind (find_helper (coq_Z_of_int (member "helper_id" event |> to_int)) None)
           (fun spec -> validate_helper_event spec run event) = Some true) events) then
     (0, 1)
   else if List.exists (fun field -> match member field run with
@@ -298,7 +298,7 @@ let run_test trace_root filename verbose =
     let passed, failed, unsupported =
       List.fold_left (fun (passed, failed, unsupported) (run, event) ->
         let id = event |> member "helper_id" |> to_int in
-        let verdict = Option.bind (find_helper (coq_Z_of_int id))
+        let verdict = Option.bind (find_helper (coq_Z_of_int id) None)
                         (fun spec -> validate_helper_event spec run event) in
         match verdict with
         | None -> (passed, failed, unsupported + 1)

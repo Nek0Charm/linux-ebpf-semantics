@@ -10,7 +10,8 @@ Import ListNotations.
 (* SameMemory means reconstruction reused the entry memory. *)
 Inductive helper_post_memory :=
   | SameMemory
-  | ObservedMemory (after: mem).
+  | ObservedMemory (after: mem)
+  | ObservedChanges (changes: list memory_snapshot).
 
 (* entry is absent when only the scalar return has been decoded. *)
 Definition helper_validation (spec: helper_spec) (entry: option (regset * mem))
@@ -27,8 +28,18 @@ Definition helper_validation (spec: helper_spec) (entry: option (regset * mem))
   | Some true =>
       match helper_post spec, entry, after with
       | NoMemoryEffect returns, _, SameMemory => Some (returns result)
-      | MemoryPost holds, Some (rs, m), ObservedMemory m' => Some (holds rs m result m')
-      | MemoryPost holds, Some (rs, m), SameMemory => Some (holds rs m result m)
+      | MemoryPost holds None, Some (rs, m), ObservedMemory m' => Some (holds rs m result m')
+      | MemoryPost holds _, Some (rs, m), SameMemory => Some (holds rs m result m)
+      | MemoryPost holds may_write, Some (rs, m), ObservedChanges changes =>
+          match overlay_snapshots m changes with
+          | Some m' =>
+              let allowed := match may_write with
+                             | None => true
+                             | Some check => forallb (check rs m result) changes
+                             end in
+              Some (allowed && holds rs m result m')%bool
+          | None => Some false
+          end
       | _, _, _ => None
       end
   end.
