@@ -160,16 +160,21 @@ let helper_event_matches run event =
     parse_helper_return (member "ret" event) = parse_uint64 (List.hd row)
   with Failure _ | Invalid_argument _ | Not_found | Type_error _ -> false
 
-let validate_helper_event spec run event =
+let validate_helper_event id run event =
   if not (helper_event_matches run event) then Some false else
-  match spec.helper_post with
-  | MemoryPost _ -> None  (* Requires reconstructed registers and memory. *)
-  | NoMemoryEffect _ ->
-      if member "premem" event <> `List [] || member "postmem" event <> `List []
-         || member "map_effect" event <> `Null then Some false
-      else
-        let ret = event |> member "ret" |> parse_helper_return in
-        helper_validation spec None (Vlong (compcert_int64_of_native ret)) SameMemory
+  match find_map_operation id with
+  | Some op -> Map_trace.validate ~uint64:parse_helper_return
+      ~word:compcert_int64_of_native ~z:coq_Z_of_int op run event
+  | None ->
+      Option.bind (find_helper id None) (fun spec ->
+        match spec.helper_post with
+        | MemoryPost _ -> None  (* No entry state decoded for this event. *)
+        | NoMemoryEffect _ ->
+            if member "premem" event <> `List [] || member "postmem" event <> `List []
+               || member "map_effect" event <> `Null then Some false
+            else
+              let ret = event |> member "ret" |> parse_helper_return in
+              helper_validation spec None (Vlong (compcert_int64_of_native ret)) SameMemory)
 
 let read_helper_events run = run |> member "helper_events" |> to_list
 
@@ -240,8 +245,8 @@ let validate_helper_run filename verbose run =
     (0, 1)
   end else if not (capture_complete run) ||
       not (List.for_all (fun event -> capture_complete event &&
-        Option.bind (find_helper (coq_Z_of_int (member "helper_id" event |> to_int)) None)
-          (fun spec -> validate_helper_event spec run event) = Some true) events) then
+        let id = event |> member "helper_id" |> to_int in
+        validate_helper_event (coq_Z_of_int id) run event = Some true) events) then
     (0, 1)
   else if List.exists (fun field -> match member field run with
       | `Null | `List [] -> false | _ -> true) ["maps"; "initial_memory"] then begin
@@ -298,8 +303,7 @@ let run_test trace_root filename verbose =
     let passed, failed, unsupported =
       List.fold_left (fun (passed, failed, unsupported) (run, event) ->
         let id = event |> member "helper_id" |> to_int in
-        let verdict = Option.bind (find_helper (coq_Z_of_int id) None)
-                        (fun spec -> validate_helper_event spec run event) in
+        let verdict = validate_helper_event (coq_Z_of_int id) run event in
         match verdict with
         | None -> (passed, failed, unsupported + 1)
         | Some true -> (passed + 1, failed, unsupported)
