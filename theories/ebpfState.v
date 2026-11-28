@@ -3,7 +3,7 @@ From Coq Require Import List.
 (** Abstract syntax and semantics for RISC-V assembly language. *)
 
 From compcert Require Import Coqlib Ctypes AST Integers.
-From compcert Require Import Maps Values Memory.  (*
+From compcert Require Import Maps Values Memory Memdata.  (*
 From compcert.common Require Import Globalenvs. *) (*
 From compcert Require Import Locations. *)
 
@@ -32,6 +32,25 @@ Definition genv := Genv.t fundef unit. *)
 Notation "a # b" := (a b) (at level 1, only parsing) : asm.
 Notation "a # b <- c" := (Pregmap.set b c a) (at level 1, b at next level) : asm.
 Open Scope asm.
+
+Inductive map_operation := MapLookup | MapUpdate | MapDelete.
+
+Record memory_snapshot := {
+  snapshot_block: block;
+  snapshot_offset: Z;
+  snapshot_bytes: list byte
+}.
+
+Fixpoint overlay_snapshots (m: mem) (ranges: list memory_snapshot) : option mem :=
+  match ranges with
+  | nil => Some m
+  | r :: tail =>
+      match Mem.storebytes m (snapshot_block r) (snapshot_offset r)
+                           (inj_bytes (snapshot_bytes r)) with
+      | Some m' => overlay_snapshots m' tail
+      | None => None
+      end
+  end.
 
 (** Undefining some registers *)
 
