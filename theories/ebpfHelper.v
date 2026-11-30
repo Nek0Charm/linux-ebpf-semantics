@@ -23,16 +23,24 @@ Definition helper_pre_holds (spec: helper_spec) (rs: regset) (m: mem) : bool :=
   | Some pre => pre rs m
   end.
 
+(** Check the supplied changes and return the permitted post-state. *)
 Definition helper_post_holds (spec: helper_spec) (rs: regset)
-    (m: mem) (result: val) (m': mem) : Prop :=
+    (m: mem) (result: val) (changes: list memory_snapshot) : option mem :=
   match helper_post spec with
-  | NoMemoryEffect returns => returns result = true /\ m' = m
+  | NoMemoryEffect returns =>
+      match changes with
+      | [] => if returns result then Some m else None
+      | _ :: _ => None
+      end
   | MemoryPost holds may_write =>
-      holds rs m result m' = true /\
-      match may_write with
-      | None => True
-      | Some allowed => exists changes, overlay_snapshots m changes = Some m' /\
-                          forallb (allowed rs m result) changes = true
+      match overlay_snapshots m changes with
+      | None => None
+      | Some m' =>
+          let allowed := match may_write with
+                         | None => true
+                         | Some check => forallb (check rs m result) changes
+                         end in
+          if (allowed && holds rs m result m')%bool then Some m' else None
       end
   end.
 

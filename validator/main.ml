@@ -166,14 +166,14 @@ let validate_helper_event id run event =
       ~word:compcert_int64_of_native ~z:coq_Z_of_int op run event
   | None ->
       Option.bind (find_helper id None) (fun spec ->
-        match spec.helper_post with
-        | MemoryPost _ -> None  (* No entry state decoded for this event. *)
-        | NoMemoryEffect _ ->
+        match spec.helper_pre, spec.helper_post with
+        | None, NoMemoryEffect returns ->
             if member "premem" event <> `List [] || member "postmem" event <> `List []
                || member "map_effect" event <> `Null then Some false
             else
               let ret = event |> member "ret" |> parse_helper_return in
-              helper_validation spec None (Vlong (compcert_int64_of_native ret)) SameMemory)
+              Some (returns (Vlong (compcert_int64_of_native ret)))
+        | _ -> None)
 
 let read_helper_events run = run |> member "helper_events" |> to_list
 

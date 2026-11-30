@@ -672,16 +672,16 @@ Definition undef_caller_save_regs (rs: regset) : regset :=
     | _ => rs r
     end.
 
-(** Check a helper transition against its precondition and postcondition.
-    For trace validation, the caller supplies both memories in a shared
-    block layout, using the observed bytes of a single call. *)
+(** A helper transition is justified by a return value and memory changes
+    that satisfy its precondition and postcondition. *)
 Inductive exec_helper (maps: block -> option bpf_map) (id: Z) (result: val) (rs: regset) (stk: cstk)
-    (code_id: option nat) (tail_call_cnt: nat) (m m': mem): outcome -> Prop :=
-  | exec_helper_intro: forall spec,
+    (code_id: option nat) (tail_call_cnt: nat) (m: mem)
+    (changes: list memory_snapshot): outcome -> Prop :=
+  | exec_helper_intro: forall spec m',
       find_helper id (match rs R1 with Vptr b _ => maps b | _ => None end) = Some spec ->
       helper_pre_holds spec rs m = true ->
-      helper_post_holds spec rs m result m' ->
-      exec_helper maps id result rs stk code_id tail_call_cnt m m'
+      helper_post_holds spec rs m result changes = Some m' ->
+      exec_helper maps id result rs stk code_id tail_call_cnt m changes
         (Next (nextinstr ((undef_caller_save_regs rs)#R0 <- result))
           stk code_id tail_call_cnt m').
 
@@ -996,7 +996,7 @@ Inductive step (addr_map: list addr_region) (p: ebpf_prog): tls_state -> etrace 
       exec_instr_event i = et ->
       step addr_map p (TLS_State rs stk code_id tail_call_cnt m) et (TLS_State rs' stk' code_id' tail_call_cnt' m')
   | exec_step_helper:
-      forall c b ofs i id res rs stk code_id tail_call_cnt m rs' m',
+      forall c b ofs i id res rs stk code_id tail_call_cnt m changes rs' m',
       rs PC = Vptr b ofs ->
       (match code_id with
        | None => Some (main_code p)
@@ -1004,7 +1004,7 @@ Inductive step (addr_map: list addr_region) (p: ebpf_prog): tls_state -> etrace 
        end) = Some c ->
       find_instr (Ptrofs.unsigned ofs) c = Some (Pcall CallByStaticID i) ->
       helper_id_at p code_id (Ptrofs.unsigned ofs) = Some id ->
-      exec_helper (map_at p) id res rs stk code_id tail_call_cnt m m'
+      exec_helper (map_at p) id res rs stk code_id tail_call_cnt m changes
         (Next rs' stk code_id tail_call_cnt m') ->
       step addr_map p (TLS_State rs stk code_id tail_call_cnt m) [eBPF_ext_call]
         (TLS_State rs' stk code_id tail_call_cnt m')

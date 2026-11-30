@@ -186,7 +186,7 @@ let validate ~uint64 ~word ~z op run event =
     let changes = List.filter_map (fun (x,y) ->
       if x.bytes = y.bytes then None else Some (memory_snapshot z y)
     ) pairs in
-    helper_validation (map_helper_spec op desc) (Some (regs,m)) result (ObservedChanges changes)
+    Some (helper_validation (map_helper_spec op desc) regs m result changes)
   with
   | Missing_evidence | Type_error _ -> None
   | Mismatch message | Failure message ->

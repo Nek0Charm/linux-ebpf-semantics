@@ -7,42 +7,14 @@ From bpf.semantics Require Import ebpfSyntax ebpfState ebpfDecoder ebpfBinSem eb
 
 Import ListNotations.
 
-(* SameMemory means reconstruction reused the entry memory. *)
-Inductive helper_post_memory :=
-  | SameMemory
-  | ObservedMemory (after: mem)
-  | ObservedChanges (changes: list memory_snapshot).
-
-(* entry is absent when only the scalar return has been decoded. *)
-Definition helper_validation (spec: helper_spec) (entry: option (regset * mem))
-    (result: val) (after: helper_post_memory) : option bool :=
-  let pre :=
-    match entry, helper_pre spec with
-    | Some (rs, m), _ => Some (helper_pre_holds spec rs m)
-    | None, None => Some true
-    | None, Some _ => None
-    end in
-  match pre with
-  | None => None
-  | Some false => Some false
-  | Some true =>
-      match helper_post spec, entry, after with
-      | NoMemoryEffect returns, _, SameMemory => Some (returns result)
-      | MemoryPost holds None, Some (rs, m), ObservedMemory m' => Some (holds rs m result m')
-      | MemoryPost holds _, Some (rs, m), SameMemory => Some (holds rs m result m)
-      | MemoryPost holds may_write, Some (rs, m), ObservedChanges changes =>
-          match overlay_snapshots m changes with
-          | Some m' =>
-              let allowed := match may_write with
-                             | None => true
-                             | Some check => forallb (check rs m result) changes
-                             end in
-              Some (allowed && holds rs m result m')%bool
-          | None => Some false
-          end
-      | _, _, _ => None
-      end
-  end.
+Definition helper_validation (spec: helper_spec) (rs: regset) (m: mem)
+    (result: val) (changes: list memory_snapshot) : bool :=
+  if helper_pre_holds spec rs m then
+    match helper_post_holds spec rs m result changes with
+    | Some _ => true
+    | None => false
+    end
+  else false.
 
 Parameter force_eval : forall {A B : Type}, A -> B -> B.
 
