@@ -7,8 +7,7 @@ Open Scope Z_scope.
 
 Inductive helper_postcondition :=
   | NoMemoryEffect (returns: val -> bool)
-  | MemoryPost (holds: regset -> mem -> val -> mem -> bool)
-               (may_write: option (regset -> mem -> val -> memory_snapshot -> bool)).
+  | MemoryPost (holds: regset -> mem -> val -> mem -> bool).
 
 Record helper_spec := {
   helper_id: Z;
@@ -23,26 +22,16 @@ Definition helper_pre_holds (spec: helper_spec) (rs: regset) (m: mem) : bool :=
   | Some pre => pre rs m
   end.
 
-(** Check the supplied changes and return the permitted post-state. *)
+(** The transition preserves the access map. The checker uses memories built
+    on the same allocation layout. *)
 Definition helper_post_holds (spec: helper_spec) (rs: regset)
-    (m: mem) (result: val) (changes: list memory_snapshot) : option mem :=
-  match helper_post spec with
-  | NoMemoryEffect returns =>
-      match changes with
-      | [] => if returns result then Some m else None
-      | _ :: _ => None
-      end
-  | MemoryPost holds may_write =>
-      match overlay_snapshots m changes with
-      | None => None
-      | Some m' =>
-          let allowed := match may_write with
-                         | None => true
-                         | Some check => forallb (check rs m result) changes
-                         end in
-          if (allowed && holds rs m result m')%bool then Some m' else None
-      end
-  end.
+    (m: mem) (result: val) (m': mem) : bool :=
+  (Pos.eqb (Mem.nextblock m) (Mem.nextblock m') &&
+   match helper_post spec with
+   | NoMemoryEffect returns =>
+       returns result && contents_unchanged m m'
+   | MemoryPost holds => holds rs m result m'
+   end)%bool.
 
 Definition bpf_get_prandom_u32: helper_spec := {|
   helper_id := 7;
@@ -61,19 +50,19 @@ Definition bpf_map_lookup_elem (map: bpf_map) : helper_spec :=
   let c := map_conditions_for MapLookup map in
   {| helper_id := map_helper_id MapLookup;
      helper_pre := Some (map_pre c);
-     helper_post := MemoryPost (map_post c) (Some (map_write_allowed c)) |}.
+     helper_post := MemoryPost (map_post c) |}.
 
 Definition bpf_map_update_elem (map: bpf_map) : helper_spec :=
   let c := map_conditions_for MapUpdate map in
   {| helper_id := map_helper_id MapUpdate;
      helper_pre := Some (map_pre c);
-     helper_post := MemoryPost (map_post c) (Some (map_write_allowed c)) |}.
+     helper_post := MemoryPost (map_post c) |}.
 
 Definition bpf_map_delete_elem (map: bpf_map) : helper_spec :=
   let c := map_conditions_for MapDelete map in
   {| helper_id := map_helper_id MapDelete;
      helper_pre := Some (map_pre c);
-     helper_post := MemoryPost (map_post c) (Some (map_write_allowed c)) |}.
+     helper_post := MemoryPost (map_post c) |}.
 
 Definition find_map_operation (id: Z) : option map_operation :=
   List.find (fun op => Z.eqb id (map_helper_id op)) [MapLookup; MapUpdate; MapDelete].

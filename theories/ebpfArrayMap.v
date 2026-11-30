@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith.
-From compcert Require Import Integers Values Memory Memdata.
+From compcert Require Import Coqlib Integers Values Memory Memdata.
 From bpf.semantics Require Import ebpfSyntax ebpfState.
 
 Open Scope bool_scope.
@@ -85,8 +85,9 @@ Definition array_post (op: map_operation) (map: array_map)
           reg_equals result (match entry with
                              | Some b => Vptr b Ptrofs.zero
                              | None => Vnullptr
-                             end)
-      | MapDelete => reg_equals result (Vlong (Int64.repr (-EINVAL)))
+                             end) && contents_unchanged m m'
+      | MapDelete =>
+          reg_equals result (Vlong (Int64.repr (-EINVAL))) && contents_unchanged m m'
       | MapUpdate =>
           match rs R4 with
           | Vlong flags =>
@@ -94,28 +95,16 @@ Definition array_post (op: map_operation) (map: array_map)
               let input := bytes_at m (rs R3) size in
               reg_equals result (Vlong (Int64.repr status)) &&
               same_bytes input (bytes_at m' (rs R3) size) &&
-              match entry with
-              | Some b => if status =? 0
-                          then same_bytes input (bytes_at m' (Vptr b Ptrofs.zero) size)
-                          else true
-              | None => true
+              match entry, status with
+              | Some b, 0 =>
+                  same_bytes input (bytes_at m' (Vptr b Ptrofs.zero) size) &&
+                  if Mem.range_perm_dec m b 0 size Cur Writable then
+                    contents_unchanged_outside
+                      (fun b' ofs => Pos.eqb b b' && (0 <=? ofs) && (ofs <? size)) m m'
+                  else contents_unchanged m m'
+              | _, _ => contents_unchanged m m'
               end
           | _ => false
           end
       end
-  end.
-
-(* Only a successful update may change the selected entry's value bytes. *)
-Definition array_write_allowed (op: map_operation) (map: array_map)
-    (rs: regset) (m: mem) (result: val) (r: memory_snapshot) : bool :=
-  match op, bytes_at m (rs R2) 4 with
-  | MapUpdate, Some key =>
-      match array_entry map key with
-      | Some b =>
-          reg_equals result (Vlong Int64.zero) &&
-          Pos.eqb b (snapshot_block r) && (snapshot_offset r =? 0) &&
-          (Z.of_nat (length (snapshot_bytes r)) =? array_value_size map)
-      | None => false
-      end
-  | _, _ => false
   end.

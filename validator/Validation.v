@@ -3,18 +3,9 @@ From Coq Require Import ZArith List String.
 From compcert Require Import Coqlib Ctypes AST Integers.
 From compcert Require Import Maps Values Memory.
 
-From bpf.semantics Require Import ebpfSyntax ebpfState ebpfDecoder ebpfBinSem ebpfHelper.
+From bpf.semantics Require Import ebpfSyntax ebpfState ebpfDecoder ebpfBinSem.
 
 Import ListNotations.
-
-Definition helper_validation (spec: helper_spec) (rs: regset) (m: mem)
-    (result: val) (changes: list memory_snapshot) : bool :=
-  if helper_pre_holds spec rs m then
-    match helper_post_holds spec rs m result changes with
-    | Some _ => true
-    | None => false
-    end
-  else false.
 
 Parameter force_eval : forall {A B : Type}, A -> B -> B.
 

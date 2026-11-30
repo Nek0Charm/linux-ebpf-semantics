@@ -62,12 +62,6 @@ let snapshot regions json =
 let byte_list z s =
   List.init (String.length s) (fun i -> Byte.repr (z (Char.code s.[i])))
 
-let memory_snapshot z s = {
-  snapshot_block = s.region.block;
-  snapshot_offset = z s.offset;
-  snapshot_bytes = byte_list z s.bytes
-}
-
 (* Overlapping argument ranges refer to the same bytes of one CompCert block. *)
 let consistent snapshots =
   let seen = Hashtbl.create 32 in
@@ -77,6 +71,15 @@ let consistent snapshots =
     | Some old -> require (old = byte) "conflicting snapshot bytes"
     | None -> Hashtbl.add seen addr byte
   ) s.bytes) snapshots
+
+let snapshot_memory z empty phase snapshots =
+  consistent snapshots;
+  List.fold_left (fun mem s ->
+    let bytes = inj_bytes (byte_list z s.bytes) in
+    match Mem.storebytes mem s.region.block (z s.offset) bytes with
+    | Some mem -> mem
+    | None -> raise (Mismatch ("cannot store " ^ phase))
+  ) empty snapshots
 
 let address r offset = Stdlib.Int64.add r.base (Stdlib.Int64.of_int offset)
 
@@ -148,10 +151,8 @@ let validate ~uint64 ~word ~z op run event =
     let args = list_field "args" event |> List.map uint64 |> Array.of_list in
     require (Array.length args = 5 && args.(0) = handle.base) "map argument";
     let pre = List.map (snapshot regions) pre and post = List.map (snapshot regions) post in
-    consistent pre;
-    consistent post;
-    let m = match overlay_snapshots empty (List.map (memory_snapshot z) pre) with
-      | Some m -> m | None -> raise (Mismatch "cannot store premem") in
+    let m = snapshot_memory z empty "premem" pre in
+    let m' = snapshot_memory z empty "postmem" post in
     let pairs = pair_snapshots pre post in
     let argument addr length id s =
       require (s.id = id && String.length s.bytes = length &&
@@ -183,10 +184,8 @@ let validate ~uint64 ~word ~z op run event =
     let regs = function
       | IR R1 -> Vptr (handle.block, Ptrofs.zero) | IR R2 -> key_ptr
       | IR R3 -> input | IR R4 -> Vlong (word args.(3)) | _ -> Vundef in
-    let changes = List.filter_map (fun (x,y) ->
-      if x.bytes = y.bytes then None else Some (memory_snapshot z y)
-    ) pairs in
-    Some (helper_validation (map_helper_spec op desc) regs m result changes)
+    let spec = map_helper_spec op desc in
+    Some (helper_pre_holds spec regs m && helper_post_holds spec regs m result m')
   with
   | Missing_evidence | Type_error _ -> None
   | Mismatch message | Failure message ->
