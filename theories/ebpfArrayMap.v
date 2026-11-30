@@ -50,14 +50,25 @@ Definition same_bytes (a b: option (list byte)) : bool :=
   | _, _ => false
   end.
 
+Definition BPF_NOEXIST : Z := 1.
+Definition BPF_EXIST : Z := 2.
+Definition BPF_F_LOCK : Z := 4.
+
+Definition E2BIG : Z := 7.
+Definition EEXIST : Z := 17.
+Definition EINVAL : Z := 22.
+
 (* The kernel checks unknown flags, index bounds, NOEXIST and LOCK in order.
    The supported arrays have no spin-lock field. *)
 Definition array_update_status (flags: int64) (entry: option block) : Z :=
   let f := Int64.unsigned flags in
-  if 2 <? Z.clearbit f 2 then -22 else
+  if BPF_EXIST <? Z.land f (Z.lnot BPF_F_LOCK) then -EINVAL else
   match entry with
-  | None => -7
-  | Some _ => if Z.testbit f 0 then -17 else if Z.testbit f 2 then -22 else 0
+  | None => -E2BIG
+  | Some _ =>
+      if negb (Z.land f BPF_NOEXIST =? 0) then -EEXIST
+      else if negb (Z.land f BPF_F_LOCK =? 0) then -EINVAL
+      else 0
   end.
 
 Definition array_post (op: map_operation) (map: array_map)
@@ -75,7 +86,7 @@ Definition array_post (op: map_operation) (map: array_map)
                              | Some b => Vptr b Ptrofs.zero
                              | None => Vnullptr
                              end)
-      | MapDelete => reg_equals result (Vlong (Int64.repr (-22)))
+      | MapDelete => reg_equals result (Vlong (Int64.repr (-EINVAL)))
       | MapUpdate =>
           match rs R4 with
           | Vlong flags =>
